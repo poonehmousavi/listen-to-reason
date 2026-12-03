@@ -85,10 +85,6 @@ adapt:
   epochs: 40
   steps: 200
 
-# Reader: answer = argmax over letters of  log p(letter | context, question) + beta * log p(letter | question).
-reader:
-  beta: 0.1
-
 # The routers: attributes that share a frozen encoder are trained together (l2r/router/train.py).
 #   sets        label sets the router is trained on; "set:attr1+attr2" takes only these attributes from a set
 #   layers      depth of the body          balanced   share of a batch drawn class-balanced

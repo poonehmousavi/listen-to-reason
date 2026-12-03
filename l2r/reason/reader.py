@@ -4,11 +4,9 @@
     python -m l2r.reason.reader --reader qwen2.5-7b                    # a reader of configs/readers.yaml
 
 Every reader reads the same contexts (`<work>/contexts/<benchmark>.json`, from l2r.retrieve.context). The answer is
-not generated: one forward pass per prompt, and the prediction is the option letter with the highest probability
-at the first answer position. The reported score (`ours_poe`) adds a weak prior from the same reader without the
-context,
-
-    answer = argmax_letter  log p(letter | context, question) + beta * log p(letter | question),      beta = 0.1
+free text: one greedy generation per prompt, mapped to an option letter by the parser of the audio-LLM baselines
+(`baselines.audio_llm.extract_letter`). The reader and the audio LLMs are scored by the same protocol. An answer
+that names no option counts as wrong.
 
 Prompt templates: `ours` (a fixed system line, the context, the question, "Answer with only the letter"),
 `native` (the model's default system prompt and an explanation of what the context is), `strict` (native + "deduce
@@ -16,25 +14,25 @@ the answer only from the information provided") and `fewshot` (strict + three wo
 `--template`, the template is selected on 100 development items per benchmark and then locked. The three worked
 examples are development items and are never scored.
 
-Output: `<work>/results/<name>.json` (accuracy per benchmark, on all items and on the non-development ones) and
-`<work>/results/<name>.<benchmark>.pred.json`; with `--context <variant>` the names are `<name>_<variant>...`.
+Output: `<work>/results/<name>.json` (accuracy per benchmark, on all items and on the non-development ones, and the
+share of answers that named an option) and `<work>/results/<name>.<benchmark>.pred.json` (the letter and the
+generated text per item); with `--context <variant>` the names are `<name>_<variant>...`.
 The development items (`assets/dev_items/`) are the items of 300 clips per benchmark that were used to select
 templates and serving rules.
 """
 from __future__ import annotations
 
 import argparse
-import re
 import time
 
 import numpy as np
 import yaml
 
-from l2r.common import load_config, load_json, resolve, save_json, work
+from baselines.audio_llm import extract_letter
+from l2r.common import load_json, resolve, save_json, work
 
 BENCHMARKS = ("mmau", "mmar", "sakura")
 TEMPLATES = ("ours", "native", "strict", "fewshot")
-LETTERS = "abcdefghijk"
 SYSTEM = "You are an expert at reasoning about speech, audio, and the things that produce them."
 ASK = "Answer with only the letter of the correct option."
 VICUNA_SYSTEM = "A chat between a curious user and an artificial intelligence assistant. The assistant gives helpful, detailed, and polite answers to the user's questions."
@@ -105,59 +103,31 @@ class Reader:
             from transformers import BitsAndBytesConfig
             kw["quantization_config"] = BitsAndBytesConfig(load_in_4bit=True, bnb_4bit_quant_type="nf4", bnb_4bit_compute_dtype=torch.bfloat16)
         self.m = AutoModelForCausalLM.from_pretrained(model, device_map="auto", torch_dtype=torch.bfloat16, **kw).eval()
-        self.letter_ids = {}                                     # every single-token way of writing a letter: a, A, " a", "(a", ...
-        for L in LETTERS:
-            ids = set()
-            for f in (L, L.upper(), f" {L}", f" {L.upper()}", f"({L}", f"({L.upper()}", f" ({L}", f" ({L.upper()}"):
-                t = self.tok.encode(f, add_special_tokens=False)
-                if len(t) == 1:
-                    ids.add(t[0])
-            self.letter_ids[L] = sorted(ids)
-        assert all(self.letter_ids.values()), f"no single-token form for some letter: {self.letter_ids}"
 
     def prompts(self, items, cond: str, template: str, shots) -> list[str]:
         return [to_prompt(self.tok, messages(it, it["ctx"].get(cond, ""), template, self.name, shots), self.name) + self.prefix for it in items]
 
-    def score(self, prompts: list[str], bs=8) -> list[dict]:
-        """Log-probability of every option letter at the first answer position."""
+    def generate(self, prompts: list[str], bs=8) -> list[str]:
+        """Greedy free-text answers. A reader that reasons first (`generate`) gets a longer budget, and its answer is
+        the text after the final-channel marker."""
         torch = self.torch; out = []
         for i in range(0, len(prompts), bs):
             enc = self.tok(prompts[i:i + bs], return_tensors="pt", padding=True, add_special_tokens=False).to(self.m.device)
             with torch.no_grad():
-                try:
-                    lg = self.m(**enc, logits_to_keep=1).logits[:, -1].float().log_softmax(-1)
-                except TypeError:
-                    lg = self.m(**enc).logits[:, -1].float().log_softmax(-1)
-            for r in range(lg.shape[0]):
-                out.append({L: float(max(lg[r, t] for t in ids)) for L, ids in self.letter_ids.items()})
-        return out
-
-    def generate(self, prompts: list[str], bs=4, max_new=512) -> list[dict]:
-        """For readers that reason before answering: generate, then parse the letter."""
-        torch = self.torch; out = []
-        for i in range(0, len(prompts), bs):
-            enc = self.tok(prompts[i:i + bs], return_tensors="pt", padding=True, add_special_tokens=False).to(self.m.device)
-            with torch.no_grad():
-                g = self.m.generate(**enc, max_new_tokens=max_new, do_sample=False, pad_token_id=self.tok.pad_token_id)
-            for t in self.tok.batch_decode(g[:, enc["input_ids"].shape[1]:], skip_special_tokens=True):
-                t = t.split("final")[-1]                           # the answer follows the final-channel marker
-                m = re.findall(r"\(([a-kA-K])\)|\b([a-kA-K])\b", t)
-                L = (m[-1][0] or m[-1][1]).lower() if m else "a"
-                out.append({x: (0.0 if x == L else -10.0) for x in LETTERS})
-        return out
+                g = self.m.generate(**enc, max_new_tokens=512 if self.gen else 32, do_sample=False, pad_token_id=self.tok.pad_token_id)
+            out += self.tok.batch_decode(g[:, enc["input_ids"].shape[1]:], skip_special_tokens=True)
+        return [t.split("final")[-1] if self.gen else t for t in out]
 
 
-def answer(reader: Reader, items: list[dict], template: str, shots: list[dict], bs: int, beta: float) -> list[dict]:
-    lp = {}
-    for cond in ("ours", "blind"):
-        prompts = reader.prompts(items, cond, template, shots)
-        lp[cond] = reader.generate(prompts) if reader.gen else reader.score(prompts, bs)
+def answer(reader: Reader, items: list[dict], template: str, shots: list[dict], bs: int = 8) -> list[dict]:
+    """One generation per item from its context; `ours` is the option letter the answer names, or None."""
+    raw = reader.generate(reader.prompts(items, "ours", template, shots), bs)
     out = []
-    for it, a, b in zip(items, lp["ours"], lp["blind"]):
+    for it, t in zip(items, raw):
         on = it.get("options_norm")
-        opts = sorted(on) if isinstance(on, dict) and on else list("abcd")
-        out.append({"id": it["id"], "gold": it["gold"], "group": it.get("group"),
-                    "ours": max(opts, key=lambda L: a[L]), "ours_poe": max(opts, key=lambda L: a[L] + beta * b[L]), "blind": max(opts, key=lambda L: b[L])})
+        opts = on if isinstance(on, dict) and on else {L: "" for L in "abcd"}
+        out.append({"id": it["id"], "gold": it["gold"], "group": it.get("group"), "raw": t.strip(),
+                    "ours": extract_letter(("(" if reader.prefix else "") + t, opts)})     # the prefix already opened the bracket
     return out
 
 
@@ -168,7 +138,7 @@ def accuracy(res: list[dict], key: str, keep=None):
 
 def run(model: str, name: str, context: str = "", benchmarks=BENCHMARKS, template: str = "", four_bit=False, generate=False, answer_prefix=False,
         bs: int = 8, tag: str = "") -> dict:
-    cfg = load_config(); beta = cfg["reader"]["beta"]; t0 = time.time()
+    t0 = time.time()
     reader = Reader(model, name, four_bit, generate, ANSWER_PREFIX if answer_prefix else "")
     data = {b: load_json(work("contexts", f"{b}{'_' + context if context else ''}.json")) for b in benchmarks}
     split = {b: dev_split(data[b], b) for b in benchmarks}
@@ -179,21 +149,20 @@ def run(model: str, name: str, context: str = "", benchmarks=BENCHMARKS, templat
             rep["dev"][tpl] = {}
             for b in benchmarks:
                 dev, shots, _ = split[b]
-                r = answer(reader, dev, tpl, shots, bs, beta)
-                rep["dev"][tpl][b] = {k: accuracy(r, k) for k in ("ours", "ours_poe", "blind")}
+                rep["dev"][tpl][b] = accuracy(answer(reader, dev, tpl, shots, bs), "ours")
             print(name, "dev", tpl, rep["dev"][tpl], flush=True)
-        template = max(rep["dev"], key=lambda t: np.mean([rep["dev"][t][b]["ours_poe"] for b in benchmarks]))
+        template = max(rep["dev"], key=lambda t: np.mean([rep["dev"][t][b] for b in benchmarks]))
     rep["template"] = template
     print(name, "template:", template, flush=True)
     for b in benchmarks:
         _, shots, dev_ids = split[b]
         shot_ids = {s["id"] for s in shots}
-        r = answer(reader, [it for it in data[b] if it["id"] not in shot_ids], template, shots, bs, beta)
+        r = answer(reader, [it for it in data[b] if it["id"] not in shot_ids], template, shots, bs)
         test = {x["id"] for x in r if x["id"] not in dev_ids}
-        rep["full"][b] = {k: {"ALL": accuracy(r, k), "TEST": accuracy(r, k, test)} for k in ("ours", "ours_poe", "blind")}
-        rep["full"][b]["n"] = len(r); rep["full"][b]["n_test"] = len(test)
-        rep["full"][b]["groups"] = {g: accuracy([x for x in r if x["group"] == g], "ours_poe") for g in sorted({x["group"] for x in r if x["group"]})}
-        save_json([{k: x[k] for k in ("id", "ours_poe")} for x in r], out_path.with_suffix(f".{b}.pred.json"), indent=None)
+        rep["full"][b] = {"ours": {"ALL": accuracy(r, "ours"), "TEST": accuracy(r, "ours", test)}, "n": len(r), "n_test": len(test),
+                          "parsed": round(float(np.mean([x["ours"] is not None for x in r])), 4)}
+        rep["full"][b]["groups"] = {g: accuracy([x for x in r if x["group"] == g], "ours") for g in sorted({x["group"] for x in r if x["group"]})}
+        save_json([{k: x[k] for k in ("id", "gold", "ours", "raw")} for x in r], out_path.with_suffix(f".{b}.pred.json"), indent=None)
         print(name, b, rep["full"][b], flush=True)
         save_json(rep, out_path, indent=1)
     rep["minutes"] = round((time.time() - t0) / 60, 1)
@@ -210,7 +179,7 @@ def main():
     ap.add_argument("--benchmarks", default=",".join(BENCHMARKS))
     ap.add_argument("--template", default="", choices=("",) + TEMPLATES, help="skip the selection on development items")
     ap.add_argument("--four-bit", action="store_true", help="4-bit NF4 quantization (the 70B / 72B readers)")
-    ap.add_argument("--generate", action="store_true", help="generate and parse the answer (readers that reason first)")
+    ap.add_argument("--generate", action="store_true", help="the reader reasons before it answers: a longer generation, the answer is read after the reasoning")
     ap.add_argument("--answer-prefix", action="store_true", help='start the reply with " Answer: (" (readers that do not answer with the letter)')
     ap.add_argument("--bs", type=int, default=8); ap.add_argument("--tag", default="", help="suffix of the result file")
     a = ap.parse_args()

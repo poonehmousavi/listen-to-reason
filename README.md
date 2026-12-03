@@ -207,8 +207,8 @@ python -m l2r.reason --reader qwen2.5-7b --benchmarks mmaupro
 python -m l2r.reason --model <hf id> --name <name>             # any other LLM; selects its prompt template first
 ```
 
-The reader scores the option letters in one forward pass and reports `ours_poe` (the context plus a weak prior
-from the same reader without context). `configs/readers.yaml` lists the 26 readers of the paper with their
+The reader answers in free text (one greedy generation), and the answer is mapped to an option letter by the
+same parser as the audio-LLM baselines. `configs/readers.yaml` lists the 26 readers of the paper with their
 templates. Results are written to `work/results/`.
 
 ## 6. 🐦 Adding a domain — `python -m l2r.adapt`

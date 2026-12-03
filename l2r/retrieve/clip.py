@@ -49,13 +49,13 @@ def describe(audio, question: str = "", options=(), domains: list[str] | None = 
 
 
 def answer(r: dict, model: str | None = None, cfg=None) -> dict:
-    """The frozen reader answers the item's question from the context (letter log-probs, with the paper's weak blind prior)."""
+    """The frozen reader answers the item's question from the context (free-text answer, mapped to an option letter)."""
     from l2r.reason import reader as R
     cfg = cfg or load_config(); model = model or cfg["models"]["reader"]
     assert r["item"]["choices"], "describe() needs a question and its options for an answer"
-    it = {**r["item"], "ctx": {"ours": r["context"], "blind": ""}}
-    res = R.answer(R.Reader(model, model.split("/")[-1].lower()), [it], "ours", [], 1, cfg["reader"]["beta"])[0]
-    return {"answer": res["ours_poe"], "option": it["choices"][res["ours_poe"]], "without_context": res["blind"], "model": model}
+    it = {**r["item"], "ctx": {"ours": r["context"]}}
+    res = R.answer(R.Reader(model, model.split("/")[-1].lower()), [it], "ours", [], 1)[0]
+    return {"answer": res["ours"], "option": it["choices"].get(res["ours"]), "text": res["raw"], "model": model}
 
 
 def main():
@@ -69,7 +69,7 @@ def main():
     print("\n".join(f"{TR.clause_head(t['attr']) + ': ' + t['node']:<60s} {t['where']:<28s} " + (f"p {t['p']:.2f}" if t["p"] is not None else "") for t in r["trace"]))
     print("\n" + r["context"])
     if a.answer:
-        out = answer(r, cfg=cfg); print(f"\nanswer: ({out['answer']}) {out['option']}    [without the context: ({out['without_context']})]")
+        out = answer(r, cfg=cfg); print(f"\nanswer: ({out['answer']}) {out['option']}    [reader: {out['text']!r}]")
 
 
 if __name__ == "__main__":
