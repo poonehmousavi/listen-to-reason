@@ -26,7 +26,7 @@ from l2r.retrieve.context import context_path
 HEAD = "Sound analysis of the same video (the sound itself is not played):"
 _TRANSCRIPT = re.compile(r"\n*Transcript:.*", re.S)
 VARIANTS = ("audio", "audio_tree", "av", "av_tree", "av_swap", "av2", "av2_tree", "avl", "avl_swap", "avp", "avp_tree", "avd", "avd_tree", "avd_swap",
-            "abl_t", "abl_a", "abl_at", "abl_v", "abl_vt", "abl_va", "avc", "avc_v", "avc_swap", "avq", "avq_v", "avq_vt", "avq_r", "avq_swap", "avqa", "avq2", "avq2_vt", "avq2_r", "avq2_swap")
+            "abl_t", "abl_a", "abl_at", "abl_v", "abl_vt", "abl_va", "avc", "avc_v", "avc_swap", "avq", "avq_v", "avq_vt", "avq_r", "avq_swap", "avqa", "avq2", "avq2_vt", "avq2_r", "avq2_swap", "avqt", "avqt_vt", "avqt_r", "avqt_swap")
 _AUDIO_HEAD = re.compile(r"^\s*Audio analysis of the recording:\s*\n")
 
 
@@ -106,6 +106,15 @@ def build(benchmark: str, log=None) -> dict[str, list[dict]]:
                 out["avq2"] = mk2(lambda i, v: join_l2r(aud(i, A[i]), Vd[v].rstrip() + "\n" + Q[i]))
                 out["avq2_vt"] = mk2(lambda i, v: join_l2r(aud(i, only_transcript(A[i])), Vd[v].rstrip() + "\n" + Q[i]))
                 out["avq2_r"] = mk2(lambda i, v: join_l2r(aud(i, only_transcript(A[i])), Q[i]))
+        if qrows:                                                # the routed nodes as their own last block, named as the ones to rely on
+            def last(i):
+                parts = ["From the frames: " + routed.render(rn[i]) + "."] + (["From the sound: " + routed_audio.render(ra[i]) + "."] if ra.get(i) else [])
+                return ("Nodes selected for this question (the branches of the trees that the question asks about; when they disagree with the "
+                        "general nodes above, rely on these):\n" + "\n".join(parts) + "\n\n")
+            mk3 = lambda f_: [{**x, "ctx": {"ours": f_(str(x["id"]), x["video"]) + last(str(x["id"]))}} for x in qrows]
+            out["avqt"] = mk3(lambda i, v: join_l2r(A[i], Vd[v]))
+            out["avqt_vt"] = mk3(lambda i, v: join_l2r(only_transcript(A[i]), Vd[v]))
+            out["avqt_r"] = mk3(lambda i, v: join_l2r(only_transcript(A[i]), ""))
         pos = [x for x in load_json(f) if str(x["id"]) in audio and all("layout" in g for g in oracle[x["video"]]["segments"])]
         if pos:                                                   # the third frame tree: detected objects with positions
             out["avp"] = [{**x, "ctx": {"ours": join_l2r(audio[str(x["id"])], render_l2r(oracle[x["video"]], layout=True))}} for x in pos]
@@ -117,7 +126,7 @@ def build(benchmark: str, log=None) -> dict[str, list[dict]]:
             vis = {v: render_l2r(oracle[v], detected=detect.lines(det[v])) for v in {x["video"] for x in rows}}
             out["avd"] = [{**x, "ctx": {"ours": join_l2r(audio[str(x["id"])], vis[x["video"]])}} for x in rows]
             out["avd_tree"] = [{**x, "ctx": {"ours": join_l2r(no_transcript(audio[str(x["id"])]), vis[x["video"]])}} for x in rows]
-    for name in ("av", "avl", "avd", "avc", "avq", "avq2"):
+    for name in ("av", "avl", "avd", "avc", "avq", "avq2", "avqt"):
         if name not in out:
             continue
         rows = out[name]; rng = random.Random(0); by = {}
