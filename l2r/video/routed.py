@@ -12,13 +12,15 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import time
 
 from l2r.common import load_config, read_jsonl, setup_run
 from l2r.vision import annotator as A, schema as V
 from l2r.video import annotator as VA, benchmarks, frames
 
-KIND = "routed"
+TAG = os.environ.get("L2R_ROUTED_TAG", "")                                   # another setting of the traversal: its own files and context names
+KIND = "routed" + TAG
 MAX_NEW = 420
 
 
@@ -68,7 +70,7 @@ def run(benchmark: str, cfg, log, groups=None, shard="", dev_only=False, batch=2
     items = sorted(items, key=lambda it: it["id"] not in dev)
     if dev_only:
         items = [it for it in items if it["id"] in dev]
-    items = A.take(items, shard); n = schema["routed"]["frames"]; units = {}
+    items = A.take(items, shard); n = int(os.environ.get("L2R_ROUTED_FRAMES", 0)) or schema["routed"]["frames"]; units = {}
     for it in items:
         m = frames.manifest(benchmark, it["video"])
         if m and m["segments"]:

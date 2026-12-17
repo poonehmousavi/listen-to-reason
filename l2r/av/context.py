@@ -138,6 +138,10 @@ def build(benchmark: str, log=None) -> dict[str, list[dict]]:
                 other = [j for j in idx if rows[j]["video"] != rows[i]["video"]]
                 swap[i] = rng.choice(other) if other else i
         out[name + "_swap"] = [{**x, "ctx": rows[swap[i]]["ctx"]} for i, x in enumerate(rows)]
+    import os
+    tag = os.environ.get("L2R_ROUTED_TAG", "")
+    if tag:                                                       # another setting of the routed traversal: only its contexts, under their own names
+        out = {v + tag: rows for v, rows in out.items() if v.startswith("avq")}
     for v, rows in out.items():
         save_json(rows, context_path(benchmark, v), indent=None)
     if log:
