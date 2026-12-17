@@ -102,7 +102,7 @@ class Reader:
         if four_bit:
             from transformers import BitsAndBytesConfig
             kw["quantization_config"] = BitsAndBytesConfig(load_in_4bit=True, bnb_4bit_quant_type="nf4", bnb_4bit_compute_dtype=torch.bfloat16)
-        self.m = AutoModelForCausalLM.from_pretrained(model, device_map="auto", torch_dtype=torch.bfloat16, **kw).eval()
+        self.m = AutoModelForCausalLM.from_pretrained(model, device_map={"": 0} if four_bit else "auto", torch_dtype=torch.bfloat16, **kw).eval()
 
     def prompts(self, items, cond: str, template: str, shots) -> list[str]:
         return [to_prompt(self.tok, messages(it, it["ctx"].get(cond, ""), template, self.name, shots), self.name) + self.prefix for it in items]

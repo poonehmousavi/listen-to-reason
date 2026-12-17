@@ -19,7 +19,7 @@ from collections import Counter
 
 from l2r.common import data
 
-BENCHMARKS = ("mmau", "mmar", "sakura", "mmaupro", "birds", "marine")
+BENCHMARKS = ("mmau", "mmar", "sakura", "mmaupro", "birds", "marine", "videomme", "dailyomni", "worldsense")
 SAKURA_TRACKS = ("Animal", "Emotion", "Gender", "Language")
 LETTERS = "abcdefghijklmnopqrstuvwxyz"
 _OPTION = re.compile(r"\(([a-d])\)\s*(.+?)(?=\s*\([a-d]\)|$)", re.IGNORECASE)
@@ -159,6 +159,9 @@ def load(name: str) -> list[dict]:
     if name in ("birds", "marine"):
         from l2r.adapt import data as domain_data
         return {"birds": domain_data.load_birds, "marine": domain_data.load_marine}[name]()
+    if name in ("videomme", "dailyomni", "worldsense"):                                        # the sound tracks of a video benchmark (l2r.av)
+        from l2r.av import benchmarks as av
+        return av.load_audio(name)
     if name not in BENCHMARKS:
         raise ValueError(f"unknown benchmark {name!r} (known: {BENCHMARKS})")
     items = {"mmau": load_mmau, "mmar": load_mmar, "sakura": load_sakura, "mmaupro": load_mmaupro}[name]()

@@ -1,0 +1,84 @@
+# The closed part of the visual tree: region -> attribute -> classes (same format as tree_schema.yaml).
+#
+#   multi         several classes may hold at once
+#   leaf: open    the annotator may add a free-text leaf (1-3 words) under the class it chooses
+#   leaf_hint     what the leaf should describe (shown to the annotator)
+#
+# `objects` is a list of entities, each with a category (class), a name (leaf) and closed properties; `relations`
+# links two entities with a closed relation. Classes are descriptive, never numeric.
+
+regions:
+  image:
+    attributes:
+      type:
+        leaf: open
+        leaf_hint: "the specific kind in 1-3 words (for example bar chart, street photo, circuit diagram, oil painting)"
+        values: [photograph, illustration or cartoon, painting or artwork, chart or plot, diagram or schematic, map,
+                 screenshot or user interface, document or text page, table, mathematical figure,
+                 medical or scientific image, poster or advertisement, meme or comic]
+      setting:
+        leaf: open
+        leaf_hint: "the place in 1-3 words (for example kitchen, beach, football stadium)"
+        values: [indoor, outdoor urban, outdoor natural, studio or plain background, not a real scene]
+      time_of_day:
+        values: [daytime, night, dawn or dusk]
+      weather:
+        values: [clear sky, cloudy, rainy, snowy, foggy]
+      viewpoint:
+        values: [close-up, eye level, from above, from below, aerial view, wide shot]
+      colour_style:
+        values: [colourful, muted colours, black and white, dark, bright]
+      activity:
+        leaf: open
+        leaf_hint: "what is happening in 1-3 words (for example playing tennis, wedding, cooking pasta)"
+        values: [sports, eating or cooking, working, travelling or transport, socialising, performing, shopping,
+                 playing, resting, ceremony or celebration, no activity]
+      mood:
+        values: [cheerful, calm, tense, sad, romantic, humorous, neutral]
+      subject_area:
+        leaf: open
+        leaf_hint: "the topic in 1-3 words (for example geometry, cell biology, stock prices)"
+        values: [mathematics, physics, chemistry, biology, geography, economics or business,
+                 engineering or technology, history or culture, medicine, everyday life]
+  people:
+    attributes:
+      count:
+        values: [no people, one person, two people, a few people, a crowd]
+      who:
+        multi: true
+        values: [man, woman, boy, girl, baby]
+      age_group:
+        multi: true
+        values: [child, young adult, middle-aged adult, elderly adult]
+      expression:
+        multi: true
+        leaf: open
+        values: [smiling or happy, neutral, serious, sad, angry, surprised, afraid, face not visible]
+      action:
+        multi: true
+        leaf: open
+        leaf_hint: "the specific action in 1-3 words (for example riding a bike, reading a book)"
+        values: [standing, sitting, walking, running, lying down, holding something, talking, eating or drinking,
+                 playing a sport, working, posing for the camera]
+      clothing:
+        multi: true
+        leaf: open
+        leaf_hint: "the garment in 1-3 words (for example red dress, baseball cap)"
+        values: [casual wear, formal wear, sportswear, uniform, traditional dress, swimwear, outerwear]
+
+objects:
+  max: 10
+  categories: [person, animal, vehicle, furniture, food or drink, plant, building or structure, electronic device,
+               clothing or accessory, tool or utensil, sports equipment, toy, sign or text, natural feature, container,
+               artwork or decoration, shape or symbol, chart element, other object]
+  properties:
+    count: [one, two, three, several, many]
+    position: [top left, top centre, top right, middle left, centre, middle right, bottom left, bottom centre,
+               bottom right, whole image]
+    colour: [red, orange, yellow, green, blue, purple, pink, brown, black, white, grey, multicoloured]
+    size: [small, medium, large]
+
+relations:
+  max: 8
+  values: [left of, right of, above, below, "on", in, behind, in front of, next to, holding, wearing, riding,
+           looking at, part of, larger than, smaller than]

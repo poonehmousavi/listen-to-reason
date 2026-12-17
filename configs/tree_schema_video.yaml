@@ -1,0 +1,105 @@
+# The closed part of the video tree (same format as tree_schema_vision.yaml).
+#
+#   video     decided once per video, from frames spread over its whole length
+#   segment   decided per segment (a few frames of `segment_sec` seconds), the visual counterpart of an audio chunk
+# Classes are descriptive, never numeric.
+
+segment_sec: 10.0
+frames_per_segment: 4
+max_segments: 48          # a longer video keeps this many segments, evenly spread over its length
+frame_side: 448
+
+regions:
+  video:
+    attributes:
+      genre:
+        leaf: open
+        leaf_hint: "the specific kind in 1-3 words (for example wildlife documentary, football match, makeup tutorial)"
+        values: [news, documentary, sports broadcast, tutorial or how-to, lecture or presentation, vlog or life record,
+                 film or tv drama, animation, music or stage performance, variety or game show, advertisement,
+                 interview or talk, travel, cooking, gaming, science or technology explainer]
+      subject_area:
+        leaf: open
+        leaf_hint: "the topic in 1-3 words (for example ancient rome, basketball, space travel)"
+        values: [history or culture, science, technology, nature and animals, sports, arts and entertainment,
+                 food, travel and places, daily life, business or finance, health, education, politics or society]
+      production:
+        values: [professionally produced, amateur or home video, screen recording, animated]
+  segment:
+    attributes:
+      setting:
+        leaf: open
+        leaf_hint: "the place in 1-3 words (for example kitchen, football stadium, forest)"
+        values: [indoor, outdoor urban, outdoor natural, studio or stage, graphic or animation]
+      activity:
+        leaf: open
+        leaf_hint: "what happens in these frames in 1-4 words (for example man slicing onions, lion chasing zebra)"
+        values: [sports, eating or cooking, working, travelling or transport, talking or socialising, performing,
+                 shopping, playing, resting, ceremony or celebration, presenting or explaining, fighting or conflict,
+                 nature scene, no activity]
+      people_count:
+        values: [no people, one person, two people, a few people, a crowd]
+      people_action:
+        multi: true
+        leaf: open
+        leaf_hint: "the specific action in 1-3 words (for example riding a bike, reading a book)"
+        values: [standing, sitting, walking, running, lying down, holding something, talking, eating or drinking,
+                 playing a sport, working, dancing or performing]
+      shot:
+        values: [close-up, medium shot, wide shot, aerial view, screen graphic]
+      change:
+        values: [one continuous scene, scene changes within these frames]
+
+objects:
+  max: 6
+  categories: [person, animal, vehicle, furniture, food or drink, plant, building or structure, electronic device,
+               clothing or accessory, tool or utensil, sports equipment, toy, sign or text, natural feature, container,
+               artwork or decoration, shape or symbol, chart element, other object]
+  properties:
+    count: [one, two, three, several, many]
+    colour: [red, orange, yellow, green, blue, purple, pink, brown, black, white, grey, multicoloured]
+
+relations:
+  max: 0
+  values: []
+
+# Second version of the tree (added 2026-12-04 after the development errors): two more node types.
+#   cast     once per video: the people, animals and things that matter, each counted once over the whole video
+#   events   per segment: what happens, in order, as who / action / acted-on
+cast:
+  max: 10
+  frames: 16
+  count: [one, two, three, four, five, six, seven, eight, nine, ten, more than ten]
+
+events:
+  max: 4
+  actions: [moves or travels, enters or appears, leaves or disappears, picks up or holds, puts down or gives,
+            makes or prepares, eats or drinks, talks or gestures, looks at or reads, writes or draws, plays or performs,
+            hits or fights, falls or breaks, opens or closes, operates a device or vehicle, changes or transforms,
+            other action]
+
+# Third version of the frame tree: the things in a segment with where they are in the picture and how many, so that
+# questions about position, side and number can be answered. Filled per segment; never sees the question.
+layout:
+  max: 8
+  count: [one, two, three, four, five, six, seven, eight, nine, ten, more than ten]
+  horizontal: [left, centre, right]
+  vertical: [top, middle, bottom]
+  size: [small, medium, large]
+  depth: [foreground, background]
+
+# Question-routed nodes (added 2026-12-17): the question (never its options) picks which nodes of the frame tree are
+# traversed; the vision model fills only those, from frames spread over the whole video.
+routed:
+  max: 6
+  frames: 16
+  attributes: [identity or kind, colour, clothing or appearance, count, action, position in the picture, setting or place,
+               on-screen text, state or condition, order of events, time in the video, relation to another thing, other]
+  when: [whole video, beginning, middle, end]
+
+# The same for the audio tree: the question picks the nodes, the audio model fills them from the sound track alone.
+routed_audio:
+  max: 6
+  attributes: [sound source or kind, speaker voice (gender or age), emotion or tone, count, music (instrument, genre or mood),
+               loudness or change, order of sounds, time in the recording, spoken content, other]
+  when: [whole recording, beginning, middle, end]
