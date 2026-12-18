@@ -225,7 +225,7 @@ def selftest():
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--benchmark", required=True, choices=benchmarks.BENCHMARKS); ap.add_argument("--groups", default="")
+    ap.add_argument("--benchmark", required=True, choices=benchmarks.BENCHMARKS + benchmarks.POOLS); ap.add_argument("--groups", default="")
     ap.add_argument("--limit", type=int, default=0, help="the first N videos")
     ap.add_argument("--shard", default="", help="k/n: this job takes every n-th video from the k-th and writes its own files")
     ap.add_argument("--dev-only", action="store_true", help="only the videos of the development items")

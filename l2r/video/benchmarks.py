@@ -17,6 +17,7 @@ from l2r.benchmarks import LETTERS, _item, _norm
 from l2r.common import data, load_json, resolve, save_json
 
 BENCHMARKS = ("videomme", "dailyomni", "worldsense")
+POOLS = ("openvid",)                  # training pools of the frame tree (l2r.video.pool): clips without questions, never a benchmark
 DEV_VIDEOS = 100                       # per duration group
 _OPT = re.compile(r"^\s*([A-H])[\.\)]\s*(.*)$", re.S)
 
@@ -73,7 +74,14 @@ def load_worldsense(groups=None) -> list[dict]:
     return items
 
 
+def load_pool(name: str) -> list[dict]:
+    from l2r.common import work
+    return load_json(work("video", name, "items.json"))
+
+
 def load(name: str, groups=None) -> list[dict]:
+    if name in POOLS:
+        return load_pool(name)
     assert name in BENCHMARKS, f"unknown benchmark {name!r} (known: {BENCHMARKS})"
     items = {"videomme": load_videomme, "dailyomni": load_dailyomni, "worldsense": load_worldsense}[name](groups)
     assert items, f"no item of {name} found under {data()}"
@@ -82,6 +90,8 @@ def load(name: str, groups=None) -> list[dict]:
 
 def dev_ids(name: str, items: list[dict], seed: int = 0) -> list[str]:
     """The development items (assets/dev_items/<name>.json): every item of 100 videos per duration, drawn once."""
+    if name in POOLS:
+        return []
     f = resolve(f"assets/dev_items/{name}.json")
     if not f.exists():
         ids = []
