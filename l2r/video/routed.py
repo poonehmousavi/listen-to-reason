@@ -21,10 +21,27 @@ from l2r.video import annotator as VA, benchmarks, frames
 
 TAG = os.environ.get("L2R_ROUTED_TAG", "")                                   # another setting of the traversal: its own files and context names
 KIND = "routed" + TAG
+TIMED = os.environ.get("L2R_ROUTED_STYLE", "") == "timed"                   # frames carry their time; nodes carry a time range; a complete-list node
+LIST = "complete list of what is shown"
 MAX_NEW = 420
 
 
+def prompt_timed(schema: dict, question: str) -> str:
+    r = schema["routed"]
+    return ("These are frames from one video, in order, spread over its whole length; before each frame is its time in the video. Someone "
+            f'will be asked this question about the video: "{" ".join(question.split())}"\nDo NOT answer the question. Instead, look at the '
+            f'frames and fill the facts the question depends on. Answer with one JSON object only, no other text, with one field "nodes": a list of '
+            f'at most {r["max"]} entries, the most relevant first: {{"about": "the person, thing or moment the fact is about, 1-5 plain words", '
+            f'"attribute": one of {" | ".join(r["attributes"] + [LIST])}, "when": "the time or time range the fact holds, like 0:05 or 0:10-0:25, '
+            'or whole video", "value": "what the frames show, 1-8 plain words"}. When the question asks which thing is NOT shown, how many '
+            f'different things appear, or in what order things happen, first add one "{LIST}" node whose value lists every such activity, '
+            'object or event that appears, in order of time, separated by commas (up to 30 words). Copy the listed attribute values verbatim. '
+            'Describe only what is visible in the frames; when the frames do not show it, write the value "not visible". ' + V.ONE_LINE)
+
+
 def prompt(schema: dict, question: str) -> str:
+    if TIMED:
+        return prompt_timed(schema, question)
     r = schema["routed"]
     return ("These are frames from one video, in order, spread over its whole length. Someone will be asked this question about the video: "
             f'"{" ".join(question.split())}"\nDo NOT answer the question. Instead, look at the frames and fill the facts the question '
@@ -38,17 +55,30 @@ def prompt(schema: dict, question: str) -> str:
 def validate(schema: dict, d: dict | None) -> list[dict] | None:
     if not isinstance(d, dict) or not isinstance(d.get("nodes"), list):
         return None
-    r = schema["routed"]; attrs = {x.lower() for x in r["attributes"]}; whens = {x.lower() for x in r["when"]}; out = []
-    for e in d["nodes"][: r["max"]]:
+    r = schema["routed"]; attrs = {x.lower() for x in r["attributes"]} | ({LIST} if TIMED else set()); whens = {x.lower() for x in r["when"]}; out = []
+    for e in d["nodes"][: r["max"] + TIMED]:
         if isinstance(e, dict) and VA._words(e.get("about"), 50) and VA._words(e.get("value"), 80):
             a, w = str(e.get("attribute") or "").strip().lower(), str(e.get("when") or "").strip().lower()
-            out.append({"about": VA._words(e["about"], 50).lower(), "attribute": a if a in attrs else "other", "when": w if w in whens else "whole video",
-                        "value": VA._words(e["value"], 80)})
+            ok_when = w in whens or (TIMED and len(w) <= 12 and any(c.isdigit() for c in w))
+            out.append({"about": VA._words(e["about"], 50).lower(), "attribute": a if a in attrs else "other", "when": w if ok_when else "whole video",
+                        "value": VA._words(e["value"], 220 if a == LIST else 80)})
     return out
 
 
 def parse(schema: dict, raw: str):
     return validate(schema, V.parse_json(raw))
+
+
+def stamp(t: float) -> str:
+    return f"{int(t) // 60}:{int(t) % 60:02d}"
+
+
+def timed_conversation(frames: list[str], text: str, times: list[float]) -> list[dict]:
+    """The frames in order, each after its time `[m:ss]`, then the prompt."""
+    content = []
+    for f, t in zip(frames, times):
+        content += [{"type": "text", "text": f"[{stamp(t)}]"}, {"type": "image", "image": f, "max_pixels": VA.MAX_PIXELS}]
+    return [{"role": "system", "content": [{"type": "text", "text": A.SYSTEM}]}, {"role": "user", "content": content + [{"type": "text", "text": text}]}]
 
 
 def render(nodes: list[dict]) -> str:
@@ -74,22 +104,30 @@ def run(benchmark: str, cfg, log, groups=None, shard="", dev_only=False, batch=2
     for it in items:
         m = frames.manifest(benchmark, it["video"])
         if m and m["segments"]:
-            units[str(it["id"])] = (VA.spread([f for g in m["segments"] for f in g["frames"]], n), prompt(schema, it["question"]))
+            fr = [(f, g["t0"] + (k + 0.5) * (g["t1"] - g["t0"]) / len(g["frames"])) for g in m["segments"] for k, f in enumerate(g["frames"])]
+            fr = VA.spread(fr, n)
+            units[str(it["id"])] = ([f for f, _ in fr], prompt(schema, it["question"]), [t for _, t in fr])
     out = A.path(benchmark, KIND, VA.PART, shard); done = set(A.by_image(benchmark, KIND, VA.PART)); todo = [k for k in units if k not in done]
     log.info("%s: %d items, %d with frames, %d to do", benchmark, len(items), len(units), len(todo))
     if not todo:
         return
     model = A.VisionAnnotator(cfg, log); bad = failed = 0; t0 = time.time()
+
+    def ask(keys):
+        if not TIMED:
+            return model.ask([units[i][0] for i in keys], [units[i][1] for i in keys], max_new=MAX_NEW, max_pixels=VA.MAX_PIXELS)
+        convs = [timed_conversation(*units[i]) for i in keys]
+        return A.generate(model.proc, model.m, convs, MAX_NEW, return_audio=False)
     with open(out, "a") as fh:
         for k in range(0, len(todo), batch):
             part = todo[k:k + batch]
             try:
-                raws = model.ask([units[i][0] for i in part], [units[i][1] for i in part], max_new=MAX_NEW, max_pixels=VA.MAX_PIXELS)
+                raws = ask(part)
             except Exception as e:                                # noqa: BLE001
                 log.warning("batch failed (%s); one by one", str(e)[:160]); raws = []
                 for i in part:
                     try:
-                        raws.append(model.ask([units[i][0]], [units[i][1]], max_new=MAX_NEW, max_pixels=VA.MAX_PIXELS)[0])
+                        raws.append(ask([i])[0])
                     except Exception:                             # noqa: BLE001
                         raws.append(None); failed += 1
             for i, raw in zip(part, raws):
@@ -109,6 +147,8 @@ def selftest():
     n = parse(s, '{"nodes": [{"about": "The Car", "attribute": "colour", "when": "beginning", "value": "red."}, {"about": "man", "attribute": "x", "value": "waves"}, {"about": "", "value": "y"}]}')
     assert n == [{"about": "the car", "attribute": "colour", "when": "beginning", "value": "red"}, {"about": "man", "attribute": "other", "when": "whole video", "value": "waves"}], n
     assert render(n) == "the car -> colour (beginning): red; man -> other: waves" and parse(s, "nope") is None and render([]) == ""
+    c = timed_conversation(["a.jpg", "b.jpg"], "P", [2.5, 65.0])[1]["content"]
+    assert [x.get("text") for x in c] == ["[0:02]", None, "[1:05]", None, "P"] and "complete list" in prompt_timed(s, "Which is not shown?")
     print("routed self-test passed")
 
 

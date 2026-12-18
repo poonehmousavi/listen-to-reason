@@ -165,9 +165,10 @@ def oracle(benchmark: str) -> dict[str, dict]:
     for v in raw["video"]:
         m = frames.manifest(benchmark, v)
         keys = [f"{v}@{g['i']}" for g in m["segments"]] if m else []
-        if not keys or not all(k in raw[f] for k in keys for f in FORMS[1:]):
+        if not keys or not all(k in raw[f] for k in keys for f in FORMS[1:] if f != "caption"):     # the free sentence is optional
             continue
-        segs = [{**{q: g[q] for q in ("i", "t0", "t1")}, **{f: parse(schema, f, raw[f][k]["raw"]) for f in FORMS[1:]}} for g, k in zip(m["segments"], keys)]
+        segs = [{**{q: g[q] for q in ("i", "t0", "t1")}, **{f: parse(schema, f, raw[f][k]["raw"]) if k in raw[f] else "" for f in FORMS[1:]}}
+                for g, k in zip(m["segments"], keys)]
         out[v] = {"duration": m["duration"], "n_segments": m["n_segments"], "video": parse(schema, "video", raw["video"][v]["raw"]), "segments": segs}
         if v in raw["cast"] and all(k in raw["events"] for k in keys):
             out[v]["cast"] = parse(schema, "cast", raw["cast"][v]["raw"])
