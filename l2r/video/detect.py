@@ -20,7 +20,7 @@ from l2r.vision import annotator as A
 
 MODEL = "florence-community/Florence-2-large"
 PART = "video"
-TASKS = (("od", "<OD>"), ("regions", "<DENSE_REGION_CAPTION>"))
+TASKS = (("od", "<OD>"), ("regions", "<DENSE_REGION_CAPTION>"), ("ocr", "<OCR>"))     # the last one: the text written in the frame
 MAX_REGIONS = 6
 NUM = ("no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten")
 
@@ -101,6 +101,9 @@ class Detector:
                 ids = self.m.generate(**x, max_new_tokens=384, num_beams=3, do_sample=False)
             for o, raw, im in zip(out, self.proc.batch_decode(ids, skip_special_tokens=False), imgs):
                 d = self.proc.post_process_generation(raw, task=task, image_size=im.size)[task]
+                if key == "ocr":
+                    o[key] = " ".join(str(d).split())[:300]
+                    continue
                 o[key] = [{"label": str(l), "box": [round(float(v), 1) for v in b], **position(b, *im.size)} for l, b in zip(d.get("labels", []), d.get("bboxes", [])) if str(l).strip()]
         return out
 
