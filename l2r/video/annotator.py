@@ -170,8 +170,9 @@ def oracle(benchmark: str) -> dict[str, dict]:
         segs = [{**{q: g[q] for q in ("i", "t0", "t1")}, **{f: parse(schema, f, raw[f][k]["raw"]) if k in raw[f] else "" for f in FORMS[1:]}}
                 for g, k in zip(m["segments"], keys)]
         out[v] = {"duration": m["duration"], "n_segments": m["n_segments"], "video": parse(schema, "video", raw["video"][v]["raw"]), "segments": segs}
-        if v in raw["cast"] and all(k in raw["events"] for k in keys):
+        if v in raw["cast"]:
             out[v]["cast"] = parse(schema, "cast", raw["cast"][v]["raw"])
+        if all(k in raw["events"] for k in keys) and (v in raw["cast"] or benchmark in benchmarks.POOLS):     # a pool needs no cast
             for g, k in zip(segs, keys):
                 g["events"] = parse(schema, "events", raw["events"][k]["raw"])
         if all(k in raw["layout"] for k in keys):
