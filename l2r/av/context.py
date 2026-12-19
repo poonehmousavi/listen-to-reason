@@ -16,6 +16,7 @@ The two parts are written one after the other; each keeps its own head line, so 
 """
 from __future__ import annotations
 
+import os
 import argparse
 import random
 import re
@@ -138,7 +139,6 @@ def build(benchmark: str, log=None) -> dict[str, list[dict]]:
                 other = [j for j in idx if rows[j]["video"] != rows[i]["video"]]
                 swap[i] = rng.choice(other) if other else i
         out[name + "_swap"] = [{**x, "ctx": rows[swap[i]]["ctx"]} for i, x in enumerate(rows)]
-    import os
     tag = os.environ.get("L2R_ROUTED_TAG", "")
     if tag:                                                       # another setting of the routed traversal: only its contexts, under their own names
         out = {f"{v}_{tag}": rows for v, rows in out.items() if v.startswith("avq")}
