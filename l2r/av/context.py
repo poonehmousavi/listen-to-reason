@@ -95,7 +95,7 @@ def build(benchmark: str, log=None) -> dict[str, list[dict]]:
             out["avq_vt"] = mk(lambda i, v: join_l2r(only_transcript(A[i]), Vd[v].rstrip() + "\n" + Q[i]))
             out["avq_r"] = mk(lambda i, v: join_l2r(A[i], Q[i]))
         from l2r.av import routed as routed_audio                # the same on the audio side, after the audio block
-        ra = routed_audio.by_item(benchmark); arows = [x for x in rows if ra.get(str(x["id"]))]
+        ra = {} if os.environ.get("L2R_ROUTED_AUDIO") == "0" else routed_audio.by_item(benchmark); arows       # "0": frame-side routed nodes only = [x for x in rows if ra.get(str(x["id"]))]
         if arows:
             QA = {str(x["id"]): "Nodes of the audio tree that this question routes to (filled from the sound): " + routed_audio.render(ra[str(x["id"])]) for x in arows}
             aud = lambda i, base: (_AUDIO_HEAD.sub("", base).strip() + "\n" + QA[i]).strip()
